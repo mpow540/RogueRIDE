@@ -112,6 +112,20 @@ reading depends on. Per OpenPelo's own setup guidance:
   extra conservative about update checks reaching the device at all. Not required — just an
   option if you'd rather not rely solely on in-OS update toggles.
 
+## If the app closes on opening, or the numbers stop, after a Peloton update
+
+Peloton's update to the bike's sensor service (`com.onepeloton.affernetservice` 3.6.2, seen on a
+`PLTN-RB1VO` in December 2026) refuses apps other than Peloton's. Builds from before this section
+crash on it as they open. Newer ones open normally and read cadence, resistance and output from the
+bike itself (OpenRide 1.5's reader, based on [AfferFree](https://github.com/doudar/AfferFree)).
+
+1. Install the newer APK from a computer (section 1); a version that closes can't update itself.
+2. Open RogueRIDE, wait about ten seconds for the green Sensors dot, then pedal.
+3. If the numbers don't show, restart the tablet (hold the power button) and open RogueRIDE first.
+
+Only one app at a time can read the bike, so RogueRIDE lets go when you leave it without a ride
+running, and Peloton's own app can use it again.
+
 ## 4. In-app settings shortcuts
 
 Once RogueRIDE is the launcher, the stock Settings app icon may not be one tap away anymore.
