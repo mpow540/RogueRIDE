@@ -27,8 +27,33 @@ jobs:
       # Must match the org.godotengine:godot version in gradle/libs.versions.toml (same pin as ci.yml).
       GODOT_VERSION: 4.7.2-stable
       GODOT_SHA512: 9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65
+      # SHA-256 of the permanent signing certificate (public). Every published APK must match it, or
+      # it won't install over the one already on the bike.
+      SIGNING_CERT_SHA256: 675b97850c761e786d40a5e6ed46d555306e81dc83e1a17d662716e865b4c433
     steps:
       - uses: actions/checkout@v4
+
+      # Fails a publishing build early when the key is missing. Other branches still build, with a
+      # throwaway key and an artifact name that says so.
+      - name: Load signing key
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ROGUERIDE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ROGUERIDE_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            message="Secrets ROGUERIDE_KEYSTORE_BASE64 and ROGUERIDE_KEYSTORE_PASSWORD are not both set"
+            if [ "$GITHUB_REF" = "refs/heads/main" ] || [ "$GITHUB_REF_TYPE" = "tag" ]; then
+              echo "::error::$message; refusing to build a release that can't update the last one."
+              exit 1
+            fi
+            echo "::warning::$message; this APK won't install over an existing RogueRIDE."
+            echo "artifact=rogueride-apk-temporary-key" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/rogueride.p12"
+          echo "keystore=$RUNNER_TEMP/rogueride.p12" >> "$GITHUB_OUTPUT"
+          echo "artifact=rogueride-apk" >> "$GITHUB_OUTPUT"
 
       - name: Cache Godot
         id: godot-cache
@@ -83,12 +108,28 @@ jobs:
           done
 
       - name: Build bike APK
+        env:
+          ROGUERIDE_KEYSTORE_FILE: ${{ steps.signing.outputs.keystore }}
+          ROGUERIDE_KEYSTORE_PASSWORD: ${{ secrets.ROGUERIDE_KEYSTORE_PASSWORD }}
         run: ./gradlew :app:assembleDebugReal
+
+      - name: Check APK signature
+        env:
+          KEYSTORE: ${{ steps.signing.outputs.keystore }}
+        run: |
+          apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          apk="$(find app/build/outputs/apk -name '*.apk' | head -1)"
+          certs="$("$apksigner" verify --print-certs "$apk")"
+          echo "$certs"
+          if [ -n "$KEYSTORE" ] && ! grep -q "SHA-256 digest: $SIGNING_CERT_SHA256" <<< "$certs"; then
+            echo "::error::The APK isn't signed with the permanent RogueRIDE key."
+            exit 1
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: rogueride-apk
+          name: ${{ steps.signing.outputs.artifact }}
           path: app/build/outputs/apk/**/*.apk
           if-no-files-found: error
 
@@ -127,6 +168,18 @@ jobs:
           if gh release view "v$version" >/dev/null 2>&1; then
             echo "Release v$version already exists; nothing to publish."
             exit 0
+          fi
+          # Android refuses to install a lower versionCode over a higher one.
+          code="$(grep -m1 'versionCode = ' app/build.gradle.kts | tr -dc 0-9)"
+          last="$(gh release view --json tagName --jq .tagName 2>/dev/null || true)"
+          if [ -n "$last" ]; then
+            last_code="$(gh api -H 'Accept: application/vnd.github.raw' \
+              "repos/$GITHUB_REPOSITORY/contents/app/build.gradle.kts?ref=$last" \
+              | grep -m1 'versionCode = ' | tr -dc 0-9)"
+            if [ "$code" -le "$last_code" ]; then
+              echo "::error::versionCode $code must be higher than $last_code, the one in $last."
+              exit 1
+            fi
           fi
           apk="$(find app/build/outputs/apk -name '*.apk' | head -1)"
           cp "$apk" "RogueRIDE-$version.apk"

@@ -203,7 +203,12 @@ Notes:
 - The first install this way will prompt you to allow RogueRIDE to "install unknown apps"
   (Android's `REQUEST_INSTALL_PACKAGES` gate) — a one-time per-app system setting.
 - The published APK must be signed with the **same key** as the installed build or Android will
-  refuse the update; if you're sideloading debug builds, keep using the same debug keystore.
+  refuse the update. The **Build** workflow signs with one permanent key, kept in the repository
+  secrets `ROGUERIDE_KEYSTORE_BASE64` and `ROGUERIDE_KEYSTORE_PASSWORD`, and checks the result
+  before publishing. Keep a private backup of both: if the key is lost, every bike needs a reinstall.
+- Builds up to and including v1.0.0 each had a throwaway key, so moving off one of them takes one
+  last uninstall. First check that `openride-autobackup-com.rogueriders.rogueride.real.json` is in
+  the tablet's Downloads, then use **Settings → Restore from file** after installing.
 - The dev (mock-sensor) build looks for an `RogueRIDE-mock-<versionCode>.apk` asset, which normal
   releases don't carry, so it simply never finds an update — the updater targets the bike build.
 
