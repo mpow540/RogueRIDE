@@ -80,8 +80,11 @@ class BackupRepository(
      * IDs are preserved exactly as backed up — Room only auto-generates a fresh id when an
      * autoGenerate primary key field is 0 — so every ride's `profileId` and every sample's
      * `rideId` still points at the right restored row afterward.
+     *
+     * [onlyIf] is checked inside that transaction, so nothing can be written between a `true`
+     * answer and the replacement; on `false` the database is left alone.
      */
-    suspend fun restore(snapshot: BackupSnapshot) {
+    suspend fun restore(snapshot: BackupSnapshot, onlyIf: suspend () -> Boolean = { true }) {
         require(snapshot.version <= BackupSnapshot.CURRENT_VERSION) {
             "Backup version ${snapshot.version} is newer than this app supports (${BackupSnapshot.CURRENT_VERSION})"
         }
@@ -91,6 +94,7 @@ class BackupRepository(
             backup.toEntity().copy(avatarPhotoPath = restorePhoto(backup))
         }
         database.withTransaction {
+            if (!onlyIf()) return@withTransaction
             gameResultDao?.deleteAll()
             rideDao.deleteAllSamples()
             rideDao.deleteAllRides()

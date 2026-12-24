@@ -112,6 +112,20 @@ reading depends on. Per OpenPelo's own setup guidance:
   extra conservative about update checks reaching the device at all. Not required — just an
   option if you'd rather not rely solely on in-OS update toggles.
 
+## If the app closes on opening, or the numbers stop, after a Peloton update
+
+Peloton's update to the bike's sensor service (`com.onepeloton.affernetservice` 3.6.2, seen on a
+`PLTN-RB1VO` in December 2026) refuses apps other than Peloton's. Builds from before this section
+crash on it as they open. Newer ones open normally and read cadence, resistance and output from the
+bike itself (OpenRide 1.5's reader, based on [AfferFree](https://github.com/doudar/AfferFree)).
+
+1. Install the newer APK from a computer (section 1); a version that closes can't update itself.
+2. Open RogueRIDE, wait about ten seconds for the green Sensors dot, then pedal.
+3. If the numbers don't show, restart the tablet (hold the power button) and open RogueRIDE first.
+
+Only one app at a time can read the bike, so RogueRIDE lets go when you leave it without a ride
+running, and Peloton's own app can use it again.
+
 ## 4. In-app settings shortcuts
 
 Once RogueRIDE is the launcher, the stock Settings app icon may not be one tap away anymore.
@@ -203,7 +217,12 @@ Notes:
 - The first install this way will prompt you to allow RogueRIDE to "install unknown apps"
   (Android's `REQUEST_INSTALL_PACKAGES` gate) — a one-time per-app system setting.
 - The published APK must be signed with the **same key** as the installed build or Android will
-  refuse the update; if you're sideloading debug builds, keep using the same debug keystore.
+  refuse the update. The **Build** workflow signs with one permanent key, kept in the repository
+  secrets `ROGUERIDE_KEYSTORE_BASE64` and `ROGUERIDE_KEYSTORE_PASSWORD`, and checks the result
+  before publishing. Keep a private backup of both: if the key is lost, every bike needs a reinstall.
+- Builds up to and including v1.0.0 each had a throwaway key, so moving off one of them takes one
+  last uninstall. First check that `openride-autobackup-com.rogueriders.rogueride.real.json` is in
+  the tablet's Downloads, then use **Settings → Restore from file** after installing.
 - The dev (mock-sensor) build looks for an `RogueRIDE-mock-<versionCode>.apk` asset, which normal
   releases don't carry, so it simply never finds an update — the updater targets the bike build.
 
