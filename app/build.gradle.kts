@@ -60,6 +60,23 @@ android {
         buildConfigField("boolean", "TELEMETRY_DEBUG_EVENTS", "false")
     }
 
+    // The permanent key every published bike build is signed with, so each release installs over
+    // the last. CI passes it in from GitHub secrets; it must never be committed. Without it (a
+    // local build) debugReal keeps the machine's own debug key.
+    val bikeKeystore = System.getenv("ROGUERIDE_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+    signingConfigs {
+        if (bikeKeystore != null) {
+            create("bike") {
+                val password = System.getenv("ROGUERIDE_KEYSTORE_PASSWORD")
+                storeFile = file(bikeKeystore)
+                storeType = "PKCS12"
+                storePassword = password
+                keyAlias = "rogueride"
+                keyPassword = password
+            }
+        }
+    }
+
     buildTypes {
         // Mini-games (#32): the Godot engine ships one native library per ABI (~26 MB compressed
         // each). The bike tablets are arm64, so the builds that reach a bike carry only that;
@@ -90,6 +107,7 @@ android {
             initWith(getByName("debug"))
             applicationIdSuffix = ".real"
             versionNameSuffix = "-real"
+            signingConfigs.findByName("bike")?.let { signingConfig = it }
             buildConfigField("boolean", "USE_REAL_BIKE_SENSOR", "true")
             // This is the build published to the bike, so it updates from the `real` asset.
             buildConfigField("String", "UPDATE_APK_ASSET_INFIX", "\"real\"")
