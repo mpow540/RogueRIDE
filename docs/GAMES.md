@@ -1467,7 +1467,7 @@ Dodge Ball (#39):
 
 ## Running on the bike
 
-1. Install with `adb install -r app/build/outputs/apk/debugReal/app-debugReal.apk`. The `-r`
+1. Install with `adb install -r app/build/outputs/apk/debugReal/RogueRIDE-<version>.apk`. The `-r`
    keeps the rider's data, so never uninstall.
 2. On the tablet, tap **Enter Games** (the Games tab, or the Games card on Home). The Games hub
    opens; everything is picked there, and the whole visit records as one ride on Exit games.

@@ -1,3 +1,4 @@
+import com.android.build.api.variant.impl.VariantOutputImpl
 import java.io.ByteArrayOutputStream
 import java.util.Properties
 import javax.inject.Inject
@@ -60,6 +61,23 @@ android {
         buildConfigField("boolean", "TELEMETRY_DEBUG_EVENTS", "false")
     }
 
+    // The permanent key every published bike build is signed with, so each release installs over
+    // the last. CI passes it in from GitHub secrets; it must never be committed. Without it (a
+    // local build) debugReal keeps the machine's own debug key.
+    val bikeKeystore = System.getenv("ROGUERIDE_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+    signingConfigs {
+        if (bikeKeystore != null) {
+            create("bike") {
+                val password = System.getenv("ROGUERIDE_KEYSTORE_PASSWORD")
+                storeFile = file(bikeKeystore)
+                storeType = "PKCS12"
+                storePassword = password
+                keyAlias = "rogueride"
+                keyPassword = password
+            }
+        }
+    }
+
     buildTypes {
         // Mini-games (#32): the Godot engine ships one native library per ABI (~26 MB compressed
         // each). The bike tablets are arm64, so the builds that reach a bike carry only that;
@@ -90,6 +108,7 @@ android {
             initWith(getByName("debug"))
             applicationIdSuffix = ".real"
             versionNameSuffix = "-real"
+            signingConfigs.findByName("bike")?.let { signingConfig = it }
             buildConfigField("boolean", "USE_REAL_BIKE_SENSOR", "true")
             // This is the build published to the bike, so it updates from the `real` asset.
             buildConfigField("String", "UPDATE_APK_ASSET_INFIX", "\"real\"")
@@ -271,6 +290,17 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(exportGamesPack, ExportGamesPackTask::outputDir)
         val name = variant.name.replaceFirstChar { it.uppercase() }
         apkPackagingTasks += listOf("package$name", "package${name}Bundle")
+    }
+}
+
+// Name the APK after the app instead of app-<variant>.apk. The bike build gets the release asset's
+// name, RogueRIDE-<version>.apk; the other variants add theirs, so they can't be mistaken for it.
+// AGP has no public API for this, hence the impl class: recheck it when upgrading AGP.
+androidComponents {
+    onVariants { variant ->
+        val suffix = if (variant.name == "debugReal") "" else "-${variant.name}"
+        val fileName = "RogueRIDE-${android.defaultConfig.versionName}$suffix.apk"
+        variant.outputs.forEach { (it as VariantOutputImpl).outputFileName.set(fileName) }
     }
 }
 

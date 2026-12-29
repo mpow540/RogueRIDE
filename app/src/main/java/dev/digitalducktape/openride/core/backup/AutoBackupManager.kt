@@ -76,7 +76,9 @@ class AutoBackupManager(
         runCatching {
             if (!isDatabaseEmpty()) return
             val latest = withContext(ioDispatcher) { store.readLatest() } ?: return
-            backupRepository.restore(backupRepository.parse(latest))
+            // Checked again at the moment of replacing: a rider created while the file was being
+            // read must not be wiped by it.
+            backupRepository.restore(backupRepository.parse(latest), onlyIf = isDatabaseEmpty)
         }
     }
 

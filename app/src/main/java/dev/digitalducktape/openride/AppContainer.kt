@@ -44,6 +44,7 @@ import dev.digitalducktape.openride.core.data.MIGRATION_8_9
 import dev.digitalducktape.openride.core.data.MIGRATION_9_10
 import dev.digitalducktape.openride.core.data.MIGRATION_10_11
 import dev.digitalducktape.openride.core.data.MIGRATION_11_12
+import dev.digitalducktape.openride.core.data.MIGRATION_12_13
 import dev.digitalducktape.openride.core.data.RecentSearchDao
 import dev.digitalducktape.openride.core.data.SavedVideoDao
 import dev.digitalducktape.openride.core.search.SearchKeySettings
@@ -97,6 +98,7 @@ import dev.digitalducktape.openride.core.sensor.MockBikeDataSource
 import java.io.File
 import dev.digitalducktape.openride.core.data.Profile
 import dev.digitalducktape.openride.core.sensor.offlineFor
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -139,7 +141,7 @@ class AppContainer(private val applicationContext: Context) {
             applicationContext,
             OpenRideDatabase::class.java,
             OpenRideDatabase.DATABASE_NAME,
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12).build()
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).build()
     }
 
     /** Rider avatar photos on disk (camera capture feature); paths live on [dev.digitalducktape.openride.core.data.Profile.avatarPhotoPath]. */
@@ -196,7 +198,20 @@ class AppContainer(private val applicationContext: Context) {
 
     val bikeDataSource: BikeDataSource by lazy {
         if (BuildConfig.USE_REAL_BIKE_SENSOR) {
-            AffernetBikeDataSource(applicationContext, containerScope, telemetry).also { it.start() }
+            AffernetBikeDataSource(
+                context = applicationContext,
+                scope = containerScope,
+                // The strap's rule fits the board too: hold it while the app is in front or a ride
+                // records, else Peloton's own app can't read the bike (DirectBikeDataSource).
+                boardWanted = strapWanted(
+                    foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
+                        .map { it.isAtLeast(Lifecycle.State.STARTED) },
+                    // Read on first collection: rideSessionManager takes this source.
+                    rideActive = flow { emitAll(rideSessionManager.isRideActive) },
+                    grace = 5.seconds,
+                ),
+                telemetry = telemetry,
+            ).also { it.start() }
         } else {
             MockBikeDataSource(scope = containerScope)
         }

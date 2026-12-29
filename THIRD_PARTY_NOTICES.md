@@ -92,6 +92,39 @@ Godot's `COPYRIGHT.txt` (https://github.com/godotengine/godot/blob/4.7.2-stable/
 and are available at runtime from the engine itself (`Engine.get_copyright_info()` /
 `Engine.get_license_info()`).
 
+### AfferFree
+
+OpenRide's built-in bike reader is based on AfferFree v0.3.0 (https://github.com/doudar/AfferFree).
+Its board protocols and connections were ported to Kotlin, reading only, in `BikeBoardProtocol.kt`
+and `BikeBoardLink.kt` (`app/src/main/java/dev/digitalducktape/openride/core/sensor/`). OpenRide can
+listen to Peloton's workout service, ported to Kotlin from AfferFree v0.3.3 (`WorkoutMetricsLink.kt`
+in the same folder and `MetricsUpdateSource.kt`), and
+use the AfferFree app itself when the rider has installed it, through its two interface files,
+with a source comment added (`app/src/main/aidl/org/afferfree/client/IAfferFree.aidl` and
+`IMetricsListener.aidl`).
+
+> MIT License
+>
+> Copyright (c) 2026 Anthony Doud
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
+
 ### MediaPipe and the BlazeFace model
 
 The mini-games head tracker (`core/camera/`) finds the rider's face with Google's

@@ -131,6 +131,34 @@ class AutoBackupManagerTest {
     }
 
     @Test
+    fun `a rider created while the backup is being read is not wiped by the restore`() = runBlocking {
+        val stale = json(snapshot(Profile(id = 9L, name = "Stale", avatarEmoji = "🚴", avatarColor = 1, weightKg = null, ftp = null)))
+        val store = object : AutoBackupStore {
+            @Volatile
+            var written: String? = null
+
+            override fun write(json: String): Boolean {
+                written = json
+                return true
+            }
+
+            override fun readLatest(): String {
+                runBlocking {
+                    profileRepository.createProfile(
+                        Profile(name = "JustNow", avatarEmoji = "⚡", avatarColor = 3, weightKg = null, ftp = null),
+                    )
+                }
+                return stale
+            }
+        }
+
+        manager(store, MutableStateFlow(0)).start()
+        awaitUntil("the manager finishes its start-up pass") { store.written != null }
+
+        assertEquals(listOf("JustNow"), profileRepository.observeProfiles().first().map { it.name })
+    }
+
+    @Test
     fun `a data change writes a fresh backup after the debounce settles`() = runBlocking {
         val changes = MutableStateFlow(0)
         val store = FakeStore(json(snapshot()))
