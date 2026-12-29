@@ -17,8 +17,8 @@ back to stock if you ever need to.
 - OpenPelo itself set up per [its own docs](https://github.com/doudar/Openpelo) — this guide
   picks up *after* OpenPelo has ADB access working, it doesn't replace OpenPelo's setup.
 - This repo built to a debug APK (`./gradlew assembleDebug`), or a release APK if you've set
-  up signing — the output lands at `app/build/outputs/apk/debug/app-debug.apk` (or
-  `.../release/app-release.apk`).
+  up signing — the output lands at `app/build/outputs/apk/debug/RogueRIDE-<version>-debug.apk` (or
+  `.../release/RogueRIDE-<version>-release.apk`).
 
 ## 1. Install the app
 

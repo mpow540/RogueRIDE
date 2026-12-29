@@ -1,3 +1,4 @@
+import com.android.build.api.variant.impl.VariantOutputImpl
 import java.io.ByteArrayOutputStream
 import java.util.Properties
 import javax.inject.Inject
@@ -289,6 +290,17 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(exportGamesPack, ExportGamesPackTask::outputDir)
         val name = variant.name.replaceFirstChar { it.uppercase() }
         apkPackagingTasks += listOf("package$name", "package${name}Bundle")
+    }
+}
+
+// Name the APK after the app instead of app-<variant>.apk. The bike build gets the release asset's
+// name, RogueRIDE-<version>.apk; the other variants add theirs, so they can't be mistaken for it.
+// AGP has no public API for this, hence the impl class: recheck it when upgrading AGP.
+androidComponents {
+    onVariants { variant ->
+        val suffix = if (variant.name == "debugReal") "" else "-${variant.name}"
+        val fileName = "RogueRIDE-${android.defaultConfig.versionName}$suffix.apk"
+        variant.outputs.forEach { (it as VariantOutputImpl).outputFileName.set(fileName) }
     }
 }
 

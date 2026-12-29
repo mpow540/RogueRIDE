@@ -130,7 +130,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.signing.outputs.artifact }}
-          path: app/build/outputs/apk/**/*.apk
+          # Named by app/build.gradle.kts; fails if the name ever goes back to app-debugReal.apk.
+          path: app/build/outputs/apk/debugReal/RogueRIDE-*.apk
           if-no-files-found: error
 
       # Room writes the new schema JSON at build time; keep it so it can be committed.
