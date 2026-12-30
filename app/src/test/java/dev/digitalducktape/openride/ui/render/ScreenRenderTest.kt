@@ -20,7 +20,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.content.ContentCategory
 import dev.digitalducktape.openride.core.content.ContentSource
@@ -31,6 +39,7 @@ import dev.digitalducktape.openride.core.data.ThemeMode
 import dev.digitalducktape.openride.core.data.VideoOverlaySettings
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.RideGoal
+import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.search.SearchKind
 import dev.digitalducktape.openride.core.search.SearchResult
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
@@ -43,12 +52,14 @@ import dev.digitalducktape.openride.ui.designsystem.component.OrTopBar
 import dev.digitalducktape.openride.ui.home.HomeScreen
 import dev.digitalducktape.openride.ui.home.HomeUiState
 import dev.digitalducktape.openride.ui.ride.InRideUiState
+import dev.digitalducktape.openride.ui.ride.RideControls
 import dev.digitalducktape.openride.ui.ride.VideoMetricsOverlay
 import dev.digitalducktape.openride.ui.ride.VideoOverlaySettingsScreen
 import dev.digitalducktape.openride.ui.search.SearchStatus
 import dev.digitalducktape.openride.ui.search.YouTubeSearchScreen
 import dev.digitalducktape.openride.ui.search.YouTubeSearchUiState
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -85,6 +96,11 @@ class ScreenRenderTest {
         compose.waitForIdle()
         // Coil loads the picture files on a background thread; give it a moment to land them.
         repeat(10) { Thread.sleep(100); compose.waitForIdle() }
+        save(name)
+    }
+
+    private fun save(name: String) {
+        compose.waitForIdle()
         // captureToImage waits on PixelCopy, which never completes under Robolectric; drawing
         // the window's view into a bitmap (as screenshot libraries do) renders the same pixels.
         val view = compose.activity.window.decorView
@@ -208,6 +224,64 @@ class ScreenRenderTest {
         OpenRideTheme(avatarColor = rider.avatarColor) {
             Scene { Box(Modifier.fillMaxSize()) { VideoMetricsOverlay(ride, expanded = false, onToggle = {}, modifier = Modifier.align(Alignment.BottomCenter), onSettingsChange = {}) } }
         }
+    }
+
+    @Test fun overlay_slim_small() = shot("04b_overlay_slim_50") {
+        OpenRideTheme(avatarColor = rider.avatarColor) {
+            Scene { Box(Modifier.fillMaxSize()) { VideoMetricsOverlay(ride, expanded = false, onToggle = {}, modifier = Modifier.align(Alignment.BottomCenter), settings = VideoOverlaySettings(sizePercent = 50), onSettingsChange = {}) } }
+        }
+    }
+
+    @Test fun overlay_slim_large() = shot("04c_overlay_slim_125") {
+        OpenRideTheme(avatarColor = rider.avatarColor) {
+            Scene { Box(Modifier.fillMaxSize()) { VideoMetricsOverlay(ride, expanded = false, onToggle = {}, modifier = Modifier.align(Alignment.BottomCenter), settings = VideoOverlaySettings(sizePercent = 125), onSettingsChange = {}) } }
+        }
+    }
+
+    @Test fun overlay_full_large() = shot("03b_overlay_full_125") {
+        OpenRideTheme(avatarColor = rider.avatarColor) {
+            Scene { Box(Modifier.fillMaxSize()) { VideoMetricsOverlay(ride, expanded = true, onToggle = {}, modifier = Modifier.align(Alignment.BottomCenter), settings = VideoOverlaySettings(sizePercent = 125)) } }
+        }
+    }
+
+    private fun rideControls(state: InRideUiState, muted: Boolean, visible: Boolean = true): @Composable () -> Unit = {
+        OpenRideTheme(avatarColor = rider.avatarColor) {
+            Scene {
+                Box(Modifier.fillMaxSize()) {
+                    RideControls(state, classMuted = muted, controlsVisible = visible, onToggleMute = {}, onPauseResume = {}, onEndRide = {}, modifier = Modifier.align(Alignment.TopStart))
+                    VideoMetricsOverlay(state, expanded = false, onToggle = {}, modifier = Modifier.align(Alignment.BottomCenter), onSettingsChange = {})
+                }
+            }
+        }
+    }
+
+    @Test fun ride_controls() = shot("04d_ride_controls", rideControls(ride, muted = false))
+
+    @Test fun ride_controls_paused() = shot("04e_ride_controls_paused", rideControls(ride.copy(sessionState = RideSessionState.Paused), muted = true))
+
+    @Test fun ride_controls_hidden() = shot("04f_ride_controls_hidden", rideControls(ride, muted = false, visible = false))
+
+    /** YouTube's captions and settings buttons are in the top right corner: nothing of ours may be. */
+    @Test fun ride_controls_stay_left() {
+        compose.setContent { rideControls(ride, muted = true)() }
+        val screen = compose.onRoot().getUnclippedBoundsInRoot()
+        listOf("Unmute class", "Pause", "End ride").forEach {
+            val button = compose.onNodeWithText(it).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue("$it reaches ${button.right}", button.right < screen.right / 4)
+        }
+    }
+
+    /** The full panel's own gear, at the largest size: its settings must still fit above the panel. */
+    @Test fun overlay_full_settings() {
+        shot("03c_overlay_full_settings") {
+            OpenRideTheme(avatarColor = rider.avatarColor) {
+                Scene { Box(Modifier.fillMaxSize()) { VideoMetricsOverlay(ride, expanded = true, onToggle = {}, modifier = Modifier.align(Alignment.BottomCenter), settings = VideoOverlaySettings(sizePercent = 125), onSettingsChange = {}) } }
+            }
+        }
+        compose.onNodeWithContentDescription("HUD settings").performClick()
+        compose.onNodeWithText("Size 125%").assertIsDisplayed()
+        assertTrue(compose.onNodeWithText("HUD").getUnclippedBoundsInRoot().top > 0.dp)
+        save("03c_overlay_full_settings")
     }
 
     private val saved = listOf(
@@ -338,13 +412,14 @@ class ScreenRenderTest {
         }
     }
 
-    private fun editor(ftp: String): @Composable () -> Unit = {
+    private fun editor(ftp: String, edit: Boolean = false): @Composable () -> Unit = {
         OpenRideTheme(avatarColor = rider.avatarColor) {
             dev.digitalducktape.openride.ui.profile.ProfileEditorScreen(
                 uiState = dev.digitalducktape.openride.ui.profile.ProfileEditorUiState(
                     name = "Matt", avatarColor = rider.avatarColor, weightInput = "185", ftpInput = ftp,
+                    ftpTestOffered = edit,
                 ),
-                title = "New rider",
+                title = if (edit) "Edit profile" else "New rider",
                 cameraError = null,
                 onNameChange = {}, onWeightChange = {}, onFtpChange = {}, onTakePhoto = {}, onRemovePhoto = {},
                 onColorSelected = {}, onEmojiSelected = {}, onSave = {}, onCancel = {},
@@ -355,6 +430,34 @@ class ScreenRenderTest {
     @Test fun profile_with_ftp() = shot("14_profile_with_ftp", editor("210"))
 
     @Test fun profile_without_ftp() = shot("15_profile_without_ftp", editor(""))
+
+    /** Edit profile in the bike's own window: the FTP test, last on the page, shows without scrolling. */
+    @Config(qualifiers = "w1280dp-h672dp-land-mdpi")
+    @Test fun profile_edit_fits() {
+        shot("15b_profile_edit", editor("210", edit = true))
+        val page = compose.onRoot().getUnclippedBoundsInRoot()
+        val button = compose.onNodeWithText("Take FTP test").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("the button ends at ${button.bottom} of ${page.bottom}", button.bottom <= page.bottom - 24.dp)
+    }
+
+    /** The FTP test over Just Ride: the zone in the middle, the watts only in the bar below. */
+    @Config(qualifiers = "w1280dp-h672dp-land-mdpi")
+    @Test fun ftp_test_ride() {
+        val state = ride.copy(goal = RideGoal.FtpTest, elapsedSec = 720)
+        shot("16b_ftp_test") {
+            OpenRideTheme(avatarColor = rider.avatarColor) {
+                dev.digitalducktape.openride.ui.designsystem.ForceDarkPalette()
+                Column(Modifier.fillMaxSize().background(OrColors.Background)) {
+                    dev.digitalducktape.openride.ui.ride.FtpTestCoach(state.ftpTest!!, effortAvgWatts = 205)
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        dev.digitalducktape.openride.ui.ride.ZoneHero(state, Modifier.align(Alignment.Center))
+                    }
+                    dev.digitalducktape.openride.ui.ride.RideMetricsBar(uiState = state, translucent = false)
+                }
+            }
+        }
+        compose.onAllNodesWithText("212").assertCountEquals(1)
+    }
 
     @Test fun just_ride_music_tucked() = shot("16_just_ride_music_tab") {
         OpenRideTheme(avatarColor = rider.avatarColor) {

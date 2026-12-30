@@ -21,6 +21,19 @@ interface BoundBikeDataSource : BikeDataSource {
      */
     val bindFailure: String? get() = null
 
+    /**
+     * True while [bindFailure] is the service turning this app away (a `SecurityException`), which
+     * no retry fixes, rather than a service that is missing, restarting or wrong for the board.
+     */
+    val accessDenied: Boolean get() = false
+
+    /**
+     * Consecutive I/O failures on a hardware link without a sustained healthy session, or `0` when
+     * not applicable (binder-backed sources) or healthy. Used by [AffernetBikeDataSource] to
+     * recognise active USB contention when an installed AfferFree provider denied bind permission.
+     */
+    val consecutiveIoFailures: Int get() = 0
+
     /** Opens the binding. Must never throw, on any device. */
     fun start()
 

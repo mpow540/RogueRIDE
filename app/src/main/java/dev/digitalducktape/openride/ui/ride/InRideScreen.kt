@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.digitalducktape.openride.core.ride.FtpTest
 import dev.digitalducktape.openride.core.ride.PowerZone
 import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionState
@@ -80,6 +81,8 @@ fun InRideScreen(
         if (uiState.autoPaused) {
             RideNotice("Auto-paused. Pedal to resume")
         }
+        // The FTP test's coach: phase, time left in it, what to do, and the effort's average.
+        uiState.ftpTest?.let { FtpTestCoach(it, uiState.aggregates.testAvgPower) }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             Column(
@@ -110,13 +113,13 @@ fun InRideScreen(
                 OrAccentButton(text = "End ride", onClick = { showEndConfirmation = true })
             }
 
-            // The rider's music, beside the output: the space either side of it is otherwise
+            // The rider's music, beside the zone: the space either side of it is otherwise
             // empty, so the panel can be read and tapped from the saddle (rider's ask, 2026-10-27).
             // It slides off to the left edge as a small ♪ tab and back out with a tap (rider's
             // bike test, 2026-12-09): out when music is already playing, tucked away otherwise.
             SlidingMusicPanel(modifier = Modifier.align(Alignment.CenterStart))
 
-            OutputHero(
+            ZoneHero(
                 uiState = uiState,
                 modifier = Modifier.align(Alignment.Center),
             )
@@ -153,7 +156,7 @@ fun InRideScreen(
     }
 }
 
-/** The Just Ride music panel, tucked to a tab at the left edge or slid out beside the output. */
+/** The Just Ride music panel, tucked to a tab at the left edge or slid out beside the zone. */
 @Composable
 internal fun SlidingMusicPanel(modifier: Modifier = Modifier, initiallyOpen: Boolean? = null) {
     val monitor = dev.digitalducktape.openride.ui.music.LocalNowPlaying.current
@@ -221,6 +224,52 @@ internal fun ShowSummaryWhenFinished(sessionState: RideSessionState, onRideEnded
     LaunchedEffect(finished.ride.id) { onRideEnded(finished.ride.id) }
 }
 
+/**
+ * The guided FTP test's coaching strip, across the top: the phase and the time left in it, a
+ * line on what to do, and through the 20-minute effort its average power so far with the FTP
+ * that would give (95% of it).
+ */
+@Composable
+internal fun FtpTestCoach(status: FtpTest.Status, effortAvgWatts: Int?, modifier: Modifier = Modifier) {
+    val effort = status.phase == FtpTest.Phase.Effort
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = OrSpacing.ScreenGutter, end = OrSpacing.ScreenGutter, top = OrSpacing.md)
+            .background(if (effort) OrColors.Accent.copy(alpha = 0.18f) else OrColors.Surface, OrShapes.Small)
+            .padding(horizontal = OrSpacing.lg, vertical = OrSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg),
+    ) {
+        Column {
+            OrEyebrow("FTP test · ${status.phase.label}")
+            if (status.phase != FtpTest.Phase.Done) {
+                Text(
+                    text = "${TimeFormat.elapsed(status.secondsLeft)} left",
+                    style = OrType.Title,
+                    color = OrColors.OnBackground,
+                )
+            }
+        }
+        Text(
+            text = status.cue,
+            style = OrType.Body,
+            color = OrColors.OnBackground,
+            modifier = Modifier.weight(1f),
+        )
+        if (effortAvgWatts != null && status.phase != FtpTest.Phase.WarmUp) {
+            Column(horizontalAlignment = Alignment.End) {
+                OrEyebrow("20-min avg")
+                Text(
+                    text = "$effortAvgWatts W · FTP ${FtpTest.ftpFromAverage(effortAvgWatts)} W",
+                    style = OrType.Title,
+                    color = OrColors.OnBackground,
+                )
+            }
+        }
+    }
+}
+
 /** The goal's progress as a hairline along the top edge, in the rider's colour. */
 @Composable
 internal fun GoalHairline(progress: Double, modifier: Modifier = Modifier) {
@@ -245,25 +294,19 @@ private fun RideNotice(text: String) {
 }
 
 /**
- * The screen's centerpiece: current output in watts, zone-colored once the rider has an
- * FTP set, with the zone named beneath. "--" (never a fake zero, P0-9) while sensors are down.
+ * The screen's centerpiece: the zone being ridden, over the FTP zone bar. The watts themselves
+ * are in the metrics bar below, and only there (rider's ask, 2026-12-29).
  */
 @Composable
-private fun OutputHero(uiState: InRideUiState, modifier: Modifier = Modifier) {
+internal fun ZoneHero(uiState: InRideUiState, modifier: Modifier = Modifier) {
     val zone = uiState.currentZone
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        OrEyebrow("Output (W)")
-        Text(
-            text = if (uiState.sensorsAvailable) "${uiState.metrics.powerWatts}" else "--",
-            style = OrType.MetricHero,
-            color = if (zone != null) zoneColor(zone) else OrColors.OnBackground,
-        )
         if (zone != null) {
             ZoneChip(zone)
             // The FTP zone bar with its watt numbers, filling brighter as the rider climbs.
             uiState.ftp?.takeIf { it > 0 }?.let { ftp ->
                 ZoneBar(
-                    watts = if (uiState.sensorsAvailable) uiState.metrics.powerWatts else 0,
+                    watts = uiState.metrics.powerWatts,
                     ftp = ftp,
                     modifier = Modifier.fillMaxWidth(0.5f).padding(top = OrSpacing.md),
                 )
@@ -350,5 +393,6 @@ private fun RouteProgressRow(
 private fun goalShortLabel(goal: RideGoal): String = when (goal) {
     is RideGoal.Duration -> "Goal ${TimeFormat.elapsed(goal.targetSec)}"
     is RideGoal.Output -> "Goal %.0f kJ".format(goal.targetKj)
+    RideGoal.FtpTest -> "FTP test"
     RideGoal.None -> ""
 }

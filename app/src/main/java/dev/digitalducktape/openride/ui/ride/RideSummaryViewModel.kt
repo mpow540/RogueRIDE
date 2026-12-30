@@ -8,6 +8,8 @@ import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.export.CsvExporter
 import dev.digitalducktape.openride.core.export.TcxExporter
 import dev.digitalducktape.openride.core.ride.FtpEstimator
+import dev.digitalducktape.openride.core.ride.FtpTest
+import dev.digitalducktape.openride.core.ride.RideGoal
 import dev.digitalducktape.openride.core.ride.RideSessionManager
 import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.telemetry.DeletedRideType
@@ -63,16 +65,16 @@ class RideSummaryViewModel(
         _dashboard.value = if (result is dev.digitalducktape.openride.core.dashboard.UploadResult.Sent) DashboardSend.Sent else DashboardSend.Idle
         _dashboardNote.value = when (result) {
             is dev.digitalducktape.openride.core.dashboard.UploadResult.Sent ->
-                if (automatic) AUTO_SENT_NOTE else "Sent to your dashboard"
+                if (automatic) AUTO_SENT_NOTE else "Sent to Health+"
             is dev.digitalducktape.openride.core.dashboard.UploadResult.Failed -> "Not sent: ${result.message}"
-            is dev.digitalducktape.openride.core.dashboard.UploadResult.NotSignedIn -> "Sign in to your dashboard to send this ride"
+            is dev.digitalducktape.openride.core.dashboard.UploadResult.NotSignedIn -> "Sign in to Health+ to send this ride"
         }
         return result
     }
 
     fun saveDashboardLogin(login: dev.digitalducktape.openride.core.dashboard.DashboardLogin) {
         _ride.value?.let { dashboardStore?.setLogin(it.profileId, login) }
-        _dashboardNote.value = "Signed in to your dashboard as ${login.email.orEmpty()}"
+        _dashboardNote.value = "Signed in to Health+ as ${login.email.orEmpty()}"
     }
 
     /**
@@ -124,13 +126,26 @@ class RideSummaryViewModel(
     /** `true` once [applySuggestedFtp] has successfully updated the rider's profile. */
     val ftpApplied: StateFlow<Boolean> = _ftpApplied.asStateFlow()
 
+    private val _ftpTest = MutableStateFlow<FtpTestSummary?>(null)
+    /** The guided FTP test's result when this is the test ride just finished, else `null`. */
+    val ftpTest: StateFlow<FtpTestSummary?> = _ftpTest.asStateFlow()
+
     suspend fun load() {
         val justFinished = (rideSessionManager.state.value as? RideSessionState.Finished)?.ride?.id == rideId
         _ride.value = rideRepository.getRide(rideId)
         _samples.value = rideRepository.getSamples(rideId)
         _gameBadge.value = GameLabels.planBadge(_ride.value?.gamePlan)
         _gameResults.value = GameLabels.resultRows(rideRepository.getGameResults(rideId))
-        _suggestedFtp.value = FtpEstimator.estimateFtp(_samples.value)
+        // The goal outlives stop() until the summary is dismissed, so a just-finished test ride
+        // still reads as one here. Its FTP comes from the fixed 20-minute effort, not the best
+        // 20 minutes; a test ended before the effort was over offers no FTP.
+        if (justFinished && rideSessionManager.goal.value == RideGoal.FtpTest) {
+            val average = FtpTest.effortAveragePower(_samples.value)
+            _ftpTest.value = FtpTestSummary(effortAvgWatts = average, ftp = average?.let(FtpTest::ftpFromAverage))
+            _suggestedFtp.value = _ftpTest.value?.ftp
+        } else {
+            _suggestedFtp.value = FtpEstimator.estimateFtp(_samples.value)
+        }
         syncDashboard(justFinished)
     }
 
@@ -160,8 +175,15 @@ class RideSummaryViewModel(
     fun sampleCsvContent(): String? = _ride.value?.let { CsvExporter.exportRideSamples(_samples.value) }
         ?.also { telemetry.trackSafely { RideExport(ExportFormat.CSV_RIDE) } }
 
+    /** Whether deleting this ride also removes a copy from the rider's Health+. */
+    fun deletesFromDashboard(): Boolean {
+        val profileId = _ride.value?.profileId ?: return false
+        return dashboardUploader != null && dashboardStore?.login(profileId)?.signedIn == true
+    }
+
     /**
-     * Deletes this ride from history for good (#84), then leaves the session as [dismiss] does,
+     * Deletes this ride from history for good (#84), and its copy in Health+ (rider's ask,
+     * 2026-12-29), then leaves the session as [dismiss] does,
      * so a ride deleted straight off the bike doesn't linger as the finished session.
      */
     suspend fun deleteRide() {
@@ -174,7 +196,9 @@ class RideSummaryViewModel(
                 else -> DeletedRideType.JUST_RIDE
             }
         }
+        val deleted = _ride.value
         rideRepository.deleteRide(rideId)
+        deleted?.let { dashboardUploader?.removeDeletedRide(it.profileId, it.startEpochMs) }
         type?.let { telemetry.trackSafely { RideDeleted(it) } }
         _ride.value = null
         _samples.value = emptyList()
@@ -192,6 +216,6 @@ class RideSummaryViewModel(
     }
 
     companion object {
-        const val AUTO_SENT_NOTE = "Backed up to your dashboard automatically"
+        const val AUTO_SENT_NOTE = "Backed up to Health+ automatically"
     }
 }

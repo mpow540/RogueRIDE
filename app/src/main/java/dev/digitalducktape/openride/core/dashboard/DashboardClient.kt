@@ -12,6 +12,8 @@ interface DashboardApi {
     fun signIn(email: String, password: String): DashboardLogin
     fun refresh(login: DashboardLogin): DashboardLogin
     fun uploadRide(accessToken: String, ride: JSONObject)
+    /** Removes the signed-in rider's copy of the ride that started at [rideStartMs]. No copy is not an error. */
+    fun deleteRide(accessToken: String, rideStartMs: Long)
 }
 
 class SupabaseDashboardApi(
@@ -41,6 +43,21 @@ class SupabaseDashboardApi(
         )
     }
 
+    /**
+     * Matched on the start time that ends every external_id, not the whole id: the rider's number
+     * in front of it can change when the app is reinstalled and its backup restored. Row security
+     * keeps this to the signed-in rider's own rides.
+     */
+    override fun deleteRide(accessToken: String, rideStartMs: Long) {
+        request(
+            "$baseUrl/rest/v1/bike_rides?source=eq.rogueride&external_id=like.*-$rideStartMs",
+            null,
+            accessToken,
+            extraHeaders = mapOf("Prefer" to "return=minimal"),
+            method = "DELETE",
+        )
+    }
+
     private fun parseSession(json: JSONObject, email: String?) = DashboardLogin(
         email = email,
         accessToken = json.getString("access_token"),
@@ -50,30 +67,31 @@ class SupabaseDashboardApi(
 
     private fun request(
         url: String,
-        body: String,
+        body: String?,
         bearer: String?,
         wrongLogin: Boolean = false,
         extraHeaders: Map<String, String> = emptyMap(),
+        method: String = "POST",
     ): String {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 15_000
             c.readTimeout = 30_000
-            c.requestMethod = "POST"
-            c.doOutput = true
+            c.requestMethod = method
+            c.doOutput = body != null
             c.setRequestProperty("apikey", apiKey)
             c.setRequestProperty("Authorization", "Bearer ${bearer ?: apiKey}")
             c.setRequestProperty("Content-Type", "application/json")
             extraHeaders.forEach { (k, v) -> c.setRequestProperty(k, v) }
-            c.outputStream.use { it.write(body.toByteArray()) }
+            if (body != null) c.outputStream.use { it.write(body.toByteArray()) }
             val code = c.responseCode
             if (code in 200..299) return c.inputStream.bufferedReader().use { it.readText() }
             if (wrongLogin && (code == 400 || code == 401)) throw IOException("That email or password didn't work")
             throw IOException(
                 when (code) {
-                    401 -> "Your dashboard sign-in has run out. Sign in again in Settings"
-                    403 -> "The dashboard turned the ride away (403). Check its bike_rides permissions"
-                    else -> "Dashboard answered $code"
+                    401 -> "Your Health+ sign-in has run out. Sign in again in Settings"
+                    403 -> "Health+ turned the ride away (403). Check its bike_rides permissions"
+                    else -> "Health+ answered $code"
                 },
             )
         } finally {
