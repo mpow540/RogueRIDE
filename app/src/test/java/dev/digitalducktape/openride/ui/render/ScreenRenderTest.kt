@@ -20,9 +20,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -436,6 +438,25 @@ class ScreenRenderTest {
         val page = compose.onRoot().getUnclippedBoundsInRoot()
         val button = compose.onNodeWithText("Take FTP test").assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue("the button ends at ${button.bottom} of ${page.bottom}", button.bottom <= page.bottom - 24.dp)
+    }
+
+    /** The FTP test over Just Ride: the zone in the middle, the watts only in the bar below. */
+    @Config(qualifiers = "w1280dp-h672dp-land-mdpi")
+    @Test fun ftp_test_ride() {
+        val state = ride.copy(goal = RideGoal.FtpTest, elapsedSec = 720)
+        shot("16b_ftp_test") {
+            OpenRideTheme(avatarColor = rider.avatarColor) {
+                dev.digitalducktape.openride.ui.designsystem.ForceDarkPalette()
+                Column(Modifier.fillMaxSize().background(OrColors.Background)) {
+                    dev.digitalducktape.openride.ui.ride.FtpTestCoach(state.ftpTest!!, effortAvgWatts = 205)
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        dev.digitalducktape.openride.ui.ride.ZoneHero(state, Modifier.align(Alignment.Center))
+                    }
+                    dev.digitalducktape.openride.ui.ride.RideMetricsBar(uiState = state, translucent = false)
+                }
+            }
+        }
+        compose.onAllNodesWithText("212").assertCountEquals(1)
     }
 
     @Test fun just_ride_music_tucked() = shot("16_just_ride_music_tab") {
