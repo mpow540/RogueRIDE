@@ -58,6 +58,9 @@ private val ZoneBoxColor = Color(0x4D000000)
 private const val PanelWidthFraction = 0.69f
 private const val QuickWidthFraction = 0.36f
 
+/** The most the gear's settings grow with the overlay's size while they sit above the full panel. */
+private const val QuickOverPanelMaxScale = 0.8f
+
 /** No panel grows wider than this share of the screen, whatever the rider's size. */
 private const val MaxWidthFraction = 0.98f
 
@@ -95,7 +98,7 @@ fun VideoMetricsOverlay(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     settings: VideoOverlaySettings = VideoOverlaySettings(),
-    /** With this, the slim bar gets a small gear that opens Distance, Zone bar, Transparency and Size. */
+    /** With this, the slim bar and the panel get a small gear that opens Distance, Zone bar, Transparency and Size. */
     onSettingsChange: ((VideoOverlaySettings) -> Unit)? = null,
 ) {
     val backing = Color.Black.copy(alpha = settings.opacity)
@@ -171,10 +174,38 @@ private fun ScaledOverlay(
     backing: Color,
     scale: Float,
 ) {
+    // Shared by both views, so switching between them keeps the gear's panel open.
+    var quickOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (expanded) {
-        ExpandedPanel(uiState = uiState, settings = settings, backing = backing, onMinimize = onToggle, scale = scale, modifier = modifier)
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(OrSpacing.md),
+        ) {
+            if (quickOpen && onSettingsChange != null) {
+                // The panel is tall, so its settings stop growing with it: at the largest size
+                // the two together would run off the top of the screen.
+                val quickScale = scale.coerceAtMost(QuickOverPanelMaxScale)
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density / scale * quickScale, density.fontScale)) {
+                    QuickSettings(
+                        settings = settings,
+                        onChange = onSettingsChange,
+                        onClose = { quickOpen = false },
+                        scale = quickScale,
+                    )
+                }
+            }
+            ExpandedPanel(
+                uiState = uiState,
+                settings = settings,
+                backing = backing,
+                onMinimize = onToggle,
+                scale = scale,
+                onGear = if (onSettingsChange != null) ({ quickOpen = !quickOpen }) else null,
+            )
+        }
     } else {
-        var quickOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
         Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
             SlimBar(
                 uiState = uiState,
@@ -267,6 +298,7 @@ private fun ExpandedPanel(
     onMinimize: () -> Unit,
     scale: Float,
     modifier: Modifier = Modifier,
+    onGear: (() -> Unit)? = null,
 ) {
     val live = uiState.sensorsAvailable
     val dash = "--"
@@ -298,6 +330,18 @@ private fun ExpandedPanel(
                 color = ResistanceColor,
                 icon = { ResistanceIcon(ResistanceColor) },
                 modifier = Modifier.weight(0.23f),
+            )
+        }
+        if (onGear != null) {
+            Icon(
+                imageVector = OrIcons.Settings,
+                contentDescription = "HUD settings",
+                tint = DarkPalette.onSurfaceMuted,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .size(OrSize.TouchMin)
+                    .clickable(onClick = onGear)
+                    .padding(12.dp),
             )
         }
         Icon(

@@ -19,8 +19,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -29,7 +32,8 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -55,12 +58,10 @@ import dev.digitalducktape.openride.ui.common.TimeFormat
 import dev.digitalducktape.openride.core.data.VideoOverlaySettings
 import dev.digitalducktape.openride.ui.designsystem.ForceDarkPalette
 import dev.digitalducktape.openride.ui.designsystem.OrColors
-import dev.digitalducktape.openride.ui.designsystem.OrShapes
 import dev.digitalducktape.openride.ui.designsystem.OrSpacing
 import dev.digitalducktape.openride.ui.designsystem.OrType
 import dev.digitalducktape.openride.ui.designsystem.component.OrAccentButton
 import dev.digitalducktape.openride.ui.designsystem.component.OrConfirmDialog
-import dev.digitalducktape.openride.ui.designsystem.component.OrEyebrow
 import dev.digitalducktape.openride.ui.designsystem.component.OrSecondaryButton
 import dev.digitalducktape.openride.core.telemetry.MusicSurface
 import dev.digitalducktape.openride.ui.music.MiniPlayer
@@ -69,14 +70,13 @@ import kotlinx.coroutines.launch
 /**
  * The in-app class player (v2 spec, superseding the T10 YouTube-app handoff): a full-bleed
  * WebView streaming the class through YouTube's own embedded player, with live ride metrics
- * overlaid — timer and ride controls along the top scrim, [VideoMetricsOverlay] along the bottom.
+ * overlaid — timer and ride controls in the top left corner, [VideoMetricsOverlay] along the bottom.
  *
- * Fork change (rider, 2026-12-08): the top ride controls fade out five seconds after they're
- * shown or used and come back on a tap anywhere on the video; the elapsed time stays up on its
- * own, with no band. The metrics overlay stays up throughout. Every tap on the video goes to the
- * ride controls, so YouTube's own player controls (skip ad, seek) are no longer reachable: the
- * upstream app kept them reachable as part of its YouTube terms-of-service stance, and the
- * rider chose this knowingly.
+ * Fork change (rider, 2026-12-08): the ride controls go away five seconds after they're shown or
+ * used and come back on a tap anywhere on the video; the elapsed time stays up on its own, with no
+ * band. The metrics overlay stays up throughout. The tap reaches YouTube's player too, and the
+ * controls slide out from the left in a small panel ([RideControls]), so YouTube's captions and
+ * settings buttons in the top right corner stay in reach (rider's bike test, 2026-12-29).
  *
  * Ride state comes from the same [InRideViewModel] as the plain in-ride screen, and the
  * video tracks it: pausing the ride (Pause button or freewheel auto-pause) pauses the video
@@ -87,7 +87,7 @@ import kotlinx.coroutines.launch
  * most for scenic rides. It's a choice for this ride, not a setting: a class starts with its
  * sound on, so a coached class is never silent by surprise, unless the rider's music is already
  * playing as it opens, when it starts muted and the music carries on. While the class is muted
- * the top strip carries the music player.
+ * the music player shows beside the controls.
  *
  * The mute is the WebView's own (`WebViewCompat.setAudioMuted`) where it has one: the video
  * plays on untouched, and the WebView lets go of the sound, which Android gives to one app at a
@@ -109,7 +109,7 @@ fun VideoRideScreen(
     ForceDarkPalette()
     val uiState by viewModel.uiState.collectAsState(initial = InRideUiState())
     val scope = rememberCoroutineScope()
-    // The top ride controls fade out a few seconds after they're shown and come back on a tap
+    // The ride controls slide away a few seconds after they're shown and come back on a tap
     // anywhere on the video; the elapsed time stays up on its own. They stay while the ride is
     // paused or the end-ride question is open.
     var controlsVisible by remember { mutableStateOf(true) }
@@ -181,7 +181,7 @@ fun VideoRideScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        TopScrimRow(
+        RideControls(
             uiState = uiState,
             classMuted = classMuted,
             controlsVisible = controlsVisible,
@@ -194,7 +194,7 @@ fun VideoRideScreen(
                 controlsShownAt = System.currentTimeMillis()
             },
             onEndRide = { showEndConfirmation = true },
-            modifier = Modifier.align(Alignment.TopCenter),
+            modifier = Modifier.align(Alignment.TopStart),
         )
 
         VideoMetricsOverlay(
@@ -351,8 +351,13 @@ private class VideoEndBridge(
     fun onPlayerError(code: Int) = onError(code)
 }
 
+/**
+ * The elapsed time in the top left corner and, while [controlsVisible], the ride's buttons in a
+ * small dark panel that slides out from the left edge behind it. Nothing here reaches the top
+ * right corner: YouTube's captions and settings buttons are there.
+ */
 @Composable
-private fun TopScrimRow(
+internal fun RideControls(
     uiState: InRideUiState,
     classMuted: Boolean,
     controlsVisible: Boolean,
@@ -361,125 +366,108 @@ private fun TopScrimRow(
     onEndRide: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val status = rideStatus(uiState)
     Column(modifier = modifier.fillMaxWidth()) {
         // Goal progress runs across the very top edge, the way the class player runs the
         // class timeline there.
         uiState.goalProgress?.let { GoalHairline(it) }
         Box {
-            // With the controls away, only the time (and any status) stays, with no dark band.
-            androidx.compose.animation.AnimatedVisibility(visible = !controlsVisible, enter = fadeIn(), exit = fadeOut()) {
-                ElapsedOnly(uiState = uiState, modifier = Modifier.padding(horizontal = OrSpacing.lg, vertical = OrSpacing.md))
+            androidx.compose.animation.AnimatedVisibility(
+                visible = controlsVisible,
+                enter = slideInHorizontally { -it } + fadeIn(),
+                exit = slideOutHorizontally { -it } + fadeOut(),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
+                    ControlsPanel(
+                        classMuted = classMuted,
+                        isPaused = uiState.isPaused,
+                        onToggleMute = onToggleMute,
+                        onPauseResume = onPauseResume,
+                        onEndRide = onEndRide,
+                    )
+                    // The rider's music in the class's place (#72). A status line takes the slot
+                    // when there is one: there is room for either, not both.
+                    if (classMuted && status == null) {
+                        MiniPlayer(surface = MusicSurface.VIDEO_RIDE, modifier = Modifier.padding(top = OrSpacing.md))
+                    }
+                }
             }
-            androidx.compose.animation.AnimatedVisibility(visible = controlsVisible, enter = fadeIn(), exit = fadeOut()) {
-                TopStripContent(
-                    uiState = uiState,
-                    classMuted = classMuted,
-                    onToggleMute = onToggleMute,
-                    onPauseResume = onPauseResume,
-                    onEndRide = onEndRide,
-                )
-            }
+            ElapsedAndStatus(uiState = uiState, status = status)
         }
     }
 }
 
+/** Mute, Pause and End ride, stacked under the space the elapsed time takes. */
 @Composable
-private fun TopStripContent(
-    uiState: InRideUiState,
+private fun ControlsPanel(
     classMuted: Boolean,
+    isPaused: Boolean,
     onToggleMute: () -> Unit,
     onPauseResume: () -> Unit,
     onEndRide: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(0f to VideoScrimTop, VideoScrimHoldEnd to VideoScrimTop, 1f to Color.Transparent),
-            )
-            .padding(horizontal = OrSpacing.lg, vertical = OrSpacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+    Column(
+        modifier = Modifier
+            .width(ControlsPanelWidth)
+            .background(ControlsPanelBacking, RoundedCornerShape(bottomEnd = 16.dp))
+            // A tap that misses a button stops here instead of landing on the video.
+            .pointerInput(Unit) {}
+            .padding(start = OrSpacing.md, end = OrSpacing.md, top = ElapsedHeight, bottom = OrSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(OrSpacing.md),
     ) {
-        Column {
-            Text(
-                text = TimeFormat.elapsed(uiState.elapsedSec),
-                style = OrType.MetricTimerCompact,
-                color = OrColors.OnBackground,
-            )
-            OrEyebrow("Elapsed")
-        }
-
-        val statusText = when {
-            !uiState.sensorsAvailable -> "Sensors not detected"
-            uiState.autoPaused -> "Auto-paused. Pedal to resume"
-            uiState.isPaused -> "Ride paused"
-            else -> null
-        }
-        if (statusText != null) {
-            Text(
-                text = statusText,
-                style = OrType.Subtitle,
-                color = if (uiState.sensorsAvailable) OrColors.OnBackground else OrColors.Warning,
-                maxLines = 1,
-            )
-        } else if (classMuted) {
-            // The rider's music in the class's place (#72). A status line takes the slot when
-            // there is one: the strip has room for either, not both.
-            MiniPlayer(surface = MusicSurface.VIDEO_RIDE)
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(OrSpacing.md)) {
-            // Raised fill behind the outlined buttons: they sit on video.
-            OrSecondaryButton(
-                text = YouTubeEmbed.muteLabel(classMuted),
-                onClick = onToggleMute,
-                modifier = Modifier.background(OrColors.SurfaceRaised, OrShapes.Small),
-            )
-            OrSecondaryButton(
-                text = if (uiState.isPaused) "Resume" else "Pause",
-                onClick = onPauseResume,
-                modifier = Modifier.background(OrColors.SurfaceRaised, OrShapes.Small),
-            )
-            OrAccentButton(text = "End ride", onClick = onEndRide)
-        }
+        OrSecondaryButton(
+            text = YouTubeEmbed.muteLabel(classMuted),
+            onClick = onToggleMute,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OrSecondaryButton(
+            text = if (isPaused) "Resume" else "Pause",
+            onClick = onPauseResume,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OrAccentButton(text = "End ride", onClick = onEndRide, modifier = Modifier.fillMaxWidth())
     }
 }
 
-/**
- * The strip over video holds [VideoScrimTop] down past the ELAPSED label before it fades, so the
- * label stays readable over bright cloud (bike test, 2026-10-27).
- */
-private val VideoScrimTop = Color(0xCC000000)
-private const val VideoScrimHoldEnd = 0.8f
+/** Wide enough for "Unmute class" on one line. */
+private val ControlsPanelWidth = 208.dp
 
-/** How long the top ride controls stay up after being shown or used. */
+/** The room the elapsed time takes at the top of the panel. */
+private val ElapsedHeight = 80.dp
+private val ControlsPanelBacking = Color(0xCC000000)
+
+/** How long the ride controls stay up after being shown or used. */
 private const val CONTROLS_HIDE_MS = 5_000L
 
 /** Soft shadow under text laid straight on video, so it reads over bright sky. */
 private val OnVideoShadow = Shadow(color = Color.Black.copy(alpha = 0.8f), offset = Offset(0f, 1f), blurRadius = 8f)
 
+/** What the rider should know about the ride's state, if anything. */
+private fun rideStatus(uiState: InRideUiState): String? = when {
+    !uiState.sensorsAvailable -> "Sensors not detected"
+    uiState.autoPaused -> "Auto-paused. Pedal to resume"
+    uiState.isPaused -> "Ride paused"
+    else -> null
+}
+
 /**
- * The elapsed time, and any status line, on their own with no band behind them: what stays at
- * the top once the ride controls fade. The controls' strip draws over it when they're shown.
+ * The elapsed time, and any status line, with no band behind them: always up, whether the ride
+ * controls are showing or not. The status starts clear of the controls' panel.
  */
 @Composable
-private fun ElapsedOnly(uiState: InRideUiState, modifier: Modifier = Modifier) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrSpacing.lg)) {
-        Column {
+private fun ElapsedAndStatus(uiState: InRideUiState, status: String?, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.padding(vertical = OrSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
+    ) {
+        Column(modifier = Modifier.width(ControlsPanelWidth).padding(start = OrSpacing.lg)) {
             Text(
                 text = TimeFormat.elapsed(uiState.elapsedSec),
                 style = OrType.MetricTimerCompact.copy(shadow = OnVideoShadow, fontSize = 26.sp, lineHeight = 30.sp),
                 color = OrColors.OnBackground,
             )
             Text(text = "ELAPSED", style = OrType.Eyebrow.copy(shadow = OnVideoShadow), color = OrColors.OnBackground)
-        }
-        val status = when {
-            !uiState.sensorsAvailable -> "Sensors not detected"
-            uiState.autoPaused -> "Auto-paused. Pedal to resume"
-            uiState.isPaused -> "Ride paused"
-            else -> null
         }
         if (status != null) {
             Text(

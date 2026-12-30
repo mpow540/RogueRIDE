@@ -40,6 +40,9 @@ object YouTubeEmbed {
      *  the page calls `OpenRideBridge.onVideoEnded()` when playback completes. */
     const val BRIDGE_NAME = "OpenRideBridge"
 
+    /** Captions that load within this many seconds of the video's start are turned off. */
+    private const val CAPTIONS_OFF_SEC = 10
+
     /** YouTube video ids are URL-safe by construction; anything else is rejected outright
      *  rather than escaped, since a non-matching id can only be a bug or an injection. */
     private val VIDEO_ID = Regex("^[A-Za-z0-9_-]{5,20}$")
@@ -77,6 +80,7 @@ object YouTubeEmbed {
               function buildPlayer(startSec) {
                 builtMuted = wantMuted;
                 captionsCleared = false;
+                builtAt = startSec;
                 player = new YT.Player('player', {
                   host: '$BASE_URL',
                   videoId: '$videoId',
@@ -108,6 +112,14 @@ object YouTubeEmbed {
                         window.$BRIDGE_NAME.onDuration(e.target.getDuration());
                       }
                     },
+                    // YouTube loads captions late on some videos, such as after an advert, once
+                    // the first PLAYING has been and gone. Only in the opening seconds, so a
+                    // rider who turns them on from the player's own CC button keeps them.
+                    onApiChange: function (e) {
+                      if (hasCaptions(e.target) && e.target.getCurrentTime() - builtAt < $CAPTIONS_OFF_SEC) {
+                        captionsOff(e.target);
+                      }
+                    },
                     // YouTube's numeric error code and nothing else (telemetry, #85).
                     onError: function (e) {
                       if (window.$BRIDGE_NAME) { window.$BRIDGE_NAME.onPlayerError(e.data); }
@@ -119,7 +131,17 @@ object YouTubeEmbed {
               // Whether this player has had its captions turned off at the first frame.
               var captionsCleared = false;
 
+              // The second of the video this player started from.
+              var builtAt = 0;
+
+              function hasCaptions(p) {
+                try { return (p.getOptions() || []).indexOf('captions') >= 0; } catch (err) { return false; }
+              }
+
               function captionsOff(p) {
+                try {
+                  if (p.setOption) { p.setOption('captions', 'track', {}); }
+                } catch (err) {}
                 try {
                   if (p.unloadModule) { p.unloadModule('captions'); p.unloadModule('cc'); }
                 } catch (err) {}

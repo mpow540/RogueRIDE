@@ -20,7 +20,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.digitalducktape.openride.core.content.ContentCategory
 import dev.digitalducktape.openride.core.content.ContentSource
@@ -31,6 +37,7 @@ import dev.digitalducktape.openride.core.data.ThemeMode
 import dev.digitalducktape.openride.core.data.VideoOverlaySettings
 import dev.digitalducktape.openride.core.ride.LiveAggregates
 import dev.digitalducktape.openride.core.ride.RideGoal
+import dev.digitalducktape.openride.core.ride.RideSessionState
 import dev.digitalducktape.openride.core.search.SearchKind
 import dev.digitalducktape.openride.core.search.SearchResult
 import dev.digitalducktape.openride.core.sensor.BikeMetrics
@@ -43,12 +50,14 @@ import dev.digitalducktape.openride.ui.designsystem.component.OrTopBar
 import dev.digitalducktape.openride.ui.home.HomeScreen
 import dev.digitalducktape.openride.ui.home.HomeUiState
 import dev.digitalducktape.openride.ui.ride.InRideUiState
+import dev.digitalducktape.openride.ui.ride.RideControls
 import dev.digitalducktape.openride.ui.ride.VideoMetricsOverlay
 import dev.digitalducktape.openride.ui.ride.VideoOverlaySettingsScreen
 import dev.digitalducktape.openride.ui.search.SearchStatus
 import dev.digitalducktape.openride.ui.search.YouTubeSearchScreen
 import dev.digitalducktape.openride.ui.search.YouTubeSearchUiState
 import dev.digitalducktape.openride.ui.theme.OpenRideTheme
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -85,6 +94,11 @@ class ScreenRenderTest {
         compose.waitForIdle()
         // Coil loads the picture files on a background thread; give it a moment to land them.
         repeat(10) { Thread.sleep(100); compose.waitForIdle() }
+        save(name)
+    }
+
+    private fun save(name: String) {
+        compose.waitForIdle()
         // captureToImage waits on PixelCopy, which never completes under Robolectric; drawing
         // the window's view into a bitmap (as screenshot libraries do) renders the same pixels.
         val view = compose.activity.window.decorView
@@ -226,6 +240,46 @@ class ScreenRenderTest {
         OpenRideTheme(avatarColor = rider.avatarColor) {
             Scene { Box(Modifier.fillMaxSize()) { VideoMetricsOverlay(ride, expanded = true, onToggle = {}, modifier = Modifier.align(Alignment.BottomCenter), settings = VideoOverlaySettings(sizePercent = 125)) } }
         }
+    }
+
+    private fun rideControls(state: InRideUiState, muted: Boolean, visible: Boolean = true): @Composable () -> Unit = {
+        OpenRideTheme(avatarColor = rider.avatarColor) {
+            Scene {
+                Box(Modifier.fillMaxSize()) {
+                    RideControls(state, classMuted = muted, controlsVisible = visible, onToggleMute = {}, onPauseResume = {}, onEndRide = {}, modifier = Modifier.align(Alignment.TopStart))
+                    VideoMetricsOverlay(state, expanded = false, onToggle = {}, modifier = Modifier.align(Alignment.BottomCenter), onSettingsChange = {})
+                }
+            }
+        }
+    }
+
+    @Test fun ride_controls() = shot("04d_ride_controls", rideControls(ride, muted = false))
+
+    @Test fun ride_controls_paused() = shot("04e_ride_controls_paused", rideControls(ride.copy(sessionState = RideSessionState.Paused), muted = true))
+
+    @Test fun ride_controls_hidden() = shot("04f_ride_controls_hidden", rideControls(ride, muted = false, visible = false))
+
+    /** YouTube's captions and settings buttons are in the top right corner: nothing of ours may be. */
+    @Test fun ride_controls_stay_left() {
+        compose.setContent { rideControls(ride, muted = true)() }
+        val screen = compose.onRoot().getUnclippedBoundsInRoot()
+        listOf("Unmute class", "Pause", "End ride").forEach {
+            val button = compose.onNodeWithText(it).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue("$it reaches ${button.right}", button.right < screen.right / 4)
+        }
+    }
+
+    /** The full panel's own gear, at the largest size: its settings must still fit above the panel. */
+    @Test fun overlay_full_settings() {
+        shot("03c_overlay_full_settings") {
+            OpenRideTheme(avatarColor = rider.avatarColor) {
+                Scene { Box(Modifier.fillMaxSize()) { VideoMetricsOverlay(ride, expanded = true, onToggle = {}, modifier = Modifier.align(Alignment.BottomCenter), settings = VideoOverlaySettings(sizePercent = 125), onSettingsChange = {}) } }
+            }
+        }
+        compose.onNodeWithContentDescription("HUD settings").performClick()
+        compose.onNodeWithText("Size 125%").assertIsDisplayed()
+        assertTrue(compose.onNodeWithText("HUD").getUnclippedBoundsInRoot().top > 0.dp)
+        save("03c_overlay_full_settings")
     }
 
     private val saved = listOf(

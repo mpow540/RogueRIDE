@@ -72,6 +72,16 @@ class YouTubeEmbedTest {
     }
 
     @Test
+    fun `captions that load late are turned off, but only as the video opens`() {
+        val html = YouTubeEmbed.html("dQw4w9WgXcQ")
+
+        assertTrue(html.contains("onApiChange: function (e)"))
+        assertTrue(html.contains("hasCaptions(e.target) && e.target.getCurrentTime() - builtAt < 10"))
+        // A player rebuilt part-way (muting) counts from where it picked up.
+        assertTrue(html.contains("builtAt = startSec;"))
+    }
+
+    @Test
     fun `the mute script and label follow the mute state`() {
         assertEquals("openrideSetMuted(true)", YouTubeEmbed.muteScript(true))
         assertEquals("openrideSetMuted(false)", YouTubeEmbed.muteScript(false))
