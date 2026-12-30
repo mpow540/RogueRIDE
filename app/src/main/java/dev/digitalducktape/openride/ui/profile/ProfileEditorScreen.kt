@@ -169,8 +169,8 @@ internal const val FTP_TEST_INTRO =
         "95% of your 20-minute average power, and you can save it to your profile at the end."
 
 /**
- * The profile form (PRD P0-3), stateless: one page that never scrolls, for the bike's 1280 × 672
- * dp window. The avatar (photo, colour, icon) in a tile on the left, name, weight and FTP in a
+ * The profile form (PRD P0-3), stateless: one page that fits the bike's 1280 × 672 dp window
+ * without scrolling (the right tile scrolls only when the keyboard or an error leaves too little room). The avatar (photo, colour, icon) in a tile on the left, name, weight and FTP in a
  * tile on the right.
  *
  * Save and Cancel live in the top bar, not under the fields: the tablet's on-screen keyboard
@@ -235,22 +235,29 @@ fun ProfileEditorScreen(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OrTextField(
-                        value = uiState.weightInput,
-                        onValueChange = onWeightChange,
-                        label = "Weight (${uiState.units.weightUnit}) — optional",
-                        error = uiState.weightError,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                        modifier = Modifier.fillMaxWidth().padding(top = OrSpacing.sm),
-                    )
-                    OrTextField(
-                        value = uiState.ftpInput,
-                        onValueChange = onFtpChange,
-                        label = "FTP (watts) — optional",
-                        error = uiState.ftpError,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                        modifier = Modifier.fillMaxWidth().padding(top = OrSpacing.sm),
-                    )
+                    // Side by side, so everything down to the FTP test fits without scrolling
+                    // (rider's ask, 2026-12-29).
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = OrSpacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(OrSpacing.md),
+                    ) {
+                        OrTextField(
+                            value = uiState.weightInput,
+                            onValueChange = onWeightChange,
+                            label = "Weight (${uiState.units.weightUnit}) — optional",
+                            error = uiState.weightError,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OrTextField(
+                            value = uiState.ftpInput,
+                            onValueChange = onFtpChange,
+                            label = "FTP (watts) — optional",
+                            error = uiState.ftpError,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     Text(
                         text = "Weight sharpens calorie estimates; FTP sets your power zones. " +
                             "Without an FTP, the FTP bar doesn't show on your ride HUD.",

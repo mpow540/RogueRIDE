@@ -410,13 +410,14 @@ class ScreenRenderTest {
         }
     }
 
-    private fun editor(ftp: String): @Composable () -> Unit = {
+    private fun editor(ftp: String, edit: Boolean = false): @Composable () -> Unit = {
         OpenRideTheme(avatarColor = rider.avatarColor) {
             dev.digitalducktape.openride.ui.profile.ProfileEditorScreen(
                 uiState = dev.digitalducktape.openride.ui.profile.ProfileEditorUiState(
                     name = "Matt", avatarColor = rider.avatarColor, weightInput = "185", ftpInput = ftp,
+                    ftpTestOffered = edit,
                 ),
-                title = "New rider",
+                title = if (edit) "Edit profile" else "New rider",
                 cameraError = null,
                 onNameChange = {}, onWeightChange = {}, onFtpChange = {}, onTakePhoto = {}, onRemovePhoto = {},
                 onColorSelected = {}, onEmojiSelected = {}, onSave = {}, onCancel = {},
@@ -427,6 +428,15 @@ class ScreenRenderTest {
     @Test fun profile_with_ftp() = shot("14_profile_with_ftp", editor("210"))
 
     @Test fun profile_without_ftp() = shot("15_profile_without_ftp", editor(""))
+
+    /** Edit profile in the bike's own window: the FTP test, last on the page, shows without scrolling. */
+    @Config(qualifiers = "w1280dp-h672dp-land-mdpi")
+    @Test fun profile_edit_fits() {
+        shot("15b_profile_edit", editor("210", edit = true))
+        val page = compose.onRoot().getUnclippedBoundsInRoot()
+        val button = compose.onNodeWithText("Take FTP test").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("the button ends at ${button.bottom} of ${page.bottom}", button.bottom <= page.bottom - 24.dp)
+    }
 
     @Test fun just_ride_music_tucked() = shot("16_just_ride_music_tab") {
         OpenRideTheme(avatarColor = rider.avatarColor) {
