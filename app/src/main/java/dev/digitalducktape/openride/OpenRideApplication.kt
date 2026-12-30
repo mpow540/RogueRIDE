@@ -62,6 +62,9 @@ class OpenRideApplication : Application() {
 
         // #100: an app ride keeps recording (and can float its metrics) with another app in front.
         appContainer.startRideOverlayWatch()
+
+        // Rides deleted while offline still leave Health+.
+        appContainer.dashboardUploader.retryDeletes()
     }
 }
 

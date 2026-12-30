@@ -297,7 +297,7 @@ class AppContainer(private val applicationContext: Context) {
         dev.digitalducktape.openride.core.dashboard.SupabaseDashboardApi()
     }
     val dashboardUploader by lazy {
-        dev.digitalducktape.openride.core.dashboard.DashboardUploader(dashboardApi, dashboardStore)
+        dev.digitalducktape.openride.core.dashboard.DashboardUploader(dashboardApi, dashboardStore, containerScope)
     }
 
     /**

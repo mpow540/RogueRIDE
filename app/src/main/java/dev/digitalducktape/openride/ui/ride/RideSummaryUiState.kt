@@ -46,6 +46,9 @@ data class RideSummaryUiState(
         const val DELETE_WARNING =
             "It leaves your history, totals and personal records, along with its graph and any game results. This can't be undone."
 
+        /** [DELETE_WARNING] for a ride that has, or may be getting, a copy in Health+. */
+        const val DELETE_WARNING_HEALTH_PLUS = "$DELETE_WARNING Its copy in Health+ is deleted too."
+
         /** "45:12 · 380 kcal", or the output in kJ when the bike gave no calories. */
         fun subtitle(ride: Ride): String =
             "${TimeFormat.elapsed(ride.durationSec)} · " + (ride.calories?.let { "$it kcal" } ?: "%.0f kJ".format(ride.outputKj))

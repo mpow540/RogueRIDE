@@ -130,7 +130,7 @@ fun RideSummaryRoute(
     if (confirmDelete) {
         OrConfirmDialog(
             title = "Delete this ride?",
-            text = RideSummaryUiState.DELETE_WARNING,
+            text = if (viewModel.deletesFromDashboard()) RideSummaryUiState.DELETE_WARNING_HEALTH_PLUS else RideSummaryUiState.DELETE_WARNING,
             confirmText = "Delete ride",
             destructive = true,
             onDismiss = { confirmDelete = false },

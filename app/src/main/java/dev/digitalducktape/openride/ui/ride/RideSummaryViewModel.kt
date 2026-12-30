@@ -175,8 +175,15 @@ class RideSummaryViewModel(
     fun sampleCsvContent(): String? = _ride.value?.let { CsvExporter.exportRideSamples(_samples.value) }
         ?.also { telemetry.trackSafely { RideExport(ExportFormat.CSV_RIDE) } }
 
+    /** Whether deleting this ride also removes a copy from the rider's Health+. */
+    fun deletesFromDashboard(): Boolean {
+        val profileId = _ride.value?.profileId ?: return false
+        return dashboardUploader != null && dashboardStore?.login(profileId)?.signedIn == true
+    }
+
     /**
-     * Deletes this ride from history for good (#84), then leaves the session as [dismiss] does,
+     * Deletes this ride from history for good (#84), and its copy in Health+ (rider's ask,
+     * 2026-12-29), then leaves the session as [dismiss] does,
      * so a ride deleted straight off the bike doesn't linger as the finished session.
      */
     suspend fun deleteRide() {
@@ -189,7 +196,9 @@ class RideSummaryViewModel(
                 else -> DeletedRideType.JUST_RIDE
             }
         }
+        val deleted = _ride.value
         rideRepository.deleteRide(rideId)
+        deleted?.let { dashboardUploader?.removeDeletedRide(it.profileId, it.startEpochMs) }
         type?.let { telemetry.trackSafely { RideDeleted(it) } }
         _ride.value = null
         _samples.value = emptyList()

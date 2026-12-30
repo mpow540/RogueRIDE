@@ -5,7 +5,11 @@ import dev.digitalducktape.openride.core.data.Ride
 import dev.digitalducktape.openride.core.data.RideSample
 import dev.digitalducktape.openride.core.sensor.pelotonSpeedMphFromPower
 import java.time.Instant
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,28 +20,70 @@ sealed interface UploadResult {
     data class Failed(val message: String) : UploadResult
 }
 
-/** Sends a finished ride to the signed-in rider's dashboard; sending again updates, never duplicates. */
+/**
+ * Sends a finished ride to the signed-in rider's dashboard; sending again updates, never duplicates.
+ * A ride deleted on the bike is removed there too, now or, with no connection, later.
+ */
 class DashboardUploader(
     private val api: DashboardApi,
     private val store: DashboardStore,
+    /** Outlives the screens: a delete carries on after the ride's summary closes. */
+    private val scope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
+    // One call at a time, so a ride deleted while it is still being sent is removed after it lands.
+    private val turn = Mutex()
+
     suspend fun upload(profile: Profile, ride: Ride, samples: List<RideSample>): UploadResult = withContext(Dispatchers.IO) {
-        var login = store.login(profile.id)
-        if (!login.signedIn) return@withContext UploadResult.NotSignedIn
-        try {
+        turn.withLock {
+            if (ride.startEpochMs in store.pendingDeletes(profile.id)) return@withLock UploadResult.Failed("This ride was deleted")
+            signedIn(profile.id) { token ->
+                api.uploadRide(token, rideJson(profile, ride, samples))
+                store.markSent(profile.id, ride.startEpochMs)
+            }
+        }
+    }
+
+    /** Removes a deleted ride's copy from Health+, if it has or may be getting one. Returns at once. */
+    fun removeDeletedRide(profileId: Long, rideStartMs: Long) {
+        if (!store.login(profileId).signedIn && !store.isSent(profileId, rideStartMs)) return
+        store.setPendingDelete(profileId, rideStartMs, true)
+        scope.launch { sendDeletes(profileId) }
+    }
+
+    /** Tries again any removals that didn't get through, as the app starts. */
+    fun retryDeletes() {
+        scope.launch { withContext(Dispatchers.IO) { store.profilesWithPendingDeletes() }.forEach { sendDeletes(it) } }
+    }
+
+    /** Removes every ride waiting in [DashboardStore.pendingDeletes]; what fails stays there for the next try. */
+    internal suspend fun sendDeletes(profileId: Long): UploadResult = withContext(Dispatchers.IO) {
+        turn.withLock {
+            signedIn(profileId) { token ->
+                store.pendingDeletes(profileId).forEach {
+                    api.deleteRide(token, it)
+                    store.setPendingDelete(profileId, it, false)
+                }
+            }
+        }
+    }
+
+    /** Runs [call] with a working access token for the rider, renewing it first when it has run out. */
+    private fun signedIn(profileId: Long, call: (accessToken: String) -> Unit): UploadResult {
+        var login = store.login(profileId)
+        if (!login.signedIn) return UploadResult.NotSignedIn
+        return try {
             if (login.accessToken == null || now() >= login.expiresAtMs - 60_000L) {
                 login = api.refresh(login)
-                store.setLogin(profile.id, login)
+                store.setLogin(profileId, login)
             }
-            api.uploadRide(login.accessToken!!, rideJson(profile, ride, samples))
-            store.markSent(profile.id, ride.startEpochMs)
+            call(login.accessToken!!)
             UploadResult.Sent
         } catch (e: java.io.IOException) {
             UploadResult.Failed(e.message ?: "Couldn't reach Health+")
         } catch (e: org.json.JSONException) {
             // A refused refresh means the login has run out: ask the rider to sign in again.
-            store.setLogin(profile.id, null)
+            store.setLogin(profileId, null)
             UploadResult.NotSignedIn
         }
     }

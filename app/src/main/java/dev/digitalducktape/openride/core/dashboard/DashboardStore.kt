@@ -25,6 +25,11 @@ interface DashboardStore {
     /** Whether the ride that started at [rideStartMs] has already reached the dashboard. */
     fun isSent(profileId: Long, rideStartMs: Long): Boolean
     fun markSent(profileId: Long, rideStartMs: Long)
+    /** Start times of rides deleted on the bike whose Health+ copy is still to be removed. */
+    fun pendingDeletes(profileId: Long): Set<Long>
+    fun setPendingDelete(profileId: Long, rideStartMs: Long, pending: Boolean)
+    /** Every rider with [pendingDeletes]. */
+    fun profilesWithPendingDeletes(): Set<Long>
 }
 
 class InMemoryDashboardStore : DashboardStore {
@@ -47,6 +52,13 @@ class InMemoryDashboardStore : DashboardStore {
     override fun markSent(profileId: Long, rideStartMs: Long) {
         sent += "$profileId-$rideStartMs"
     }
+    private val deletes = mutableMapOf<Long, Set<Long>>()
+    override fun pendingDeletes(profileId: Long) = deletes[profileId].orEmpty()
+    override fun setPendingDelete(profileId: Long, rideStartMs: Long, pending: Boolean) {
+        val now = pendingDeletes(profileId)
+        deletes[profileId] = if (pending) now + rideStartMs else now - rideStartMs
+    }
+    override fun profilesWithPendingDeletes() = deletes.filterValues { it.isNotEmpty() }.keys.toSet()
 }
 
 class SharedPrefsDashboardStore(context: Context) : DashboardStore {
@@ -86,5 +98,24 @@ class SharedPrefsDashboardStore(context: Context) : DashboardStore {
 
     override fun markSent(profileId: Long, rideStartMs: Long) {
         prefs.edit().putBoolean("sent_${profileId}_$rideStartMs", true).apply()
+    }
+
+    override fun pendingDeletes(profileId: Long): Set<Long> =
+        prefs.getStringSet("$DELETES$profileId", null).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+
+    @Synchronized
+    override fun setPendingDelete(profileId: Long, rideStartMs: Long, pending: Boolean) {
+        val now = pendingDeletes(profileId)
+        val next = if (pending) now + rideStartMs else now - rideStartMs
+        prefs.edit().apply {
+            if (next.isEmpty()) remove("$DELETES$profileId") else putStringSet("$DELETES$profileId", next.map { it.toString() }.toSet())
+        }.apply()
+    }
+
+    override fun profilesWithPendingDeletes(): Set<Long> =
+        prefs.all.keys.filter { it.startsWith(DELETES) }.mapNotNull { it.removePrefix(DELETES).toLongOrNull() }.toSet()
+
+    private companion object {
+        const val DELETES = "deletes_"
     }
 }
